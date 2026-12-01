@@ -2110,7 +2110,9 @@ static void decode_AFSD_frame(sdr_ch_t *ch, uint8_t *syms, int rev)
     uint8_t syms_rcv[6240];
     uint8_t syms_dec[5040];
     uint8_t sf234[5880];
-    uint8_t data[150]; // SB2: 1200 bits = 150 bytes
+    //uint8_t data[150]; // SB2: 1200 bits = 150 bytes
+    uint8_t data[780]; // 6000 symbols = 750 bytes
+    char str[1600]; // 750 bytes = 1500 nibbles (hex)
 
     // search and decode SB1 for TOI
     for (toi = 0; toi < 100; toi++) {
@@ -2122,6 +2124,22 @@ static void decode_AFSD_frame(sdr_ch_t *ch, uint8_t *syms, int rev)
         sdr_log(3, "$LOG,%.3f,%s,%d,TOI NOT FOUND", time, ch->sig, ch->prn);
         return;
     }
+
+    // print 6,000 symbols into log
+    for (i = 0; i < 6000; i++) {
+        syms_rcv[i] = syms[i] ^ (uint8_t)rev;
+    }
+    sdr_pack_bits(syms_rcv, 6000, 0, data);
+    hex_str(data, 6000, str);
+    str[1500] = 0; // terminated, 6000 symbols = 1500 nibbles
+    sdr_log(3, "$NAV,%.3f,%s,%d,%s", time, ch->sig, ch->prn, str);
+
+    // print SB1 into log
+    data[0] = toi >> 1; // FID = 0
+    data[1] = (toi & 0x1) << 7;
+    hex_str(data, 9, str);
+    str[3] = 0; // terminated, 9 symbols = 3 nibbles
+    sdr_log(3, "$SB1,%.3f,%s,%d,%s", time, ch->sig, ch->prn, str); 
 
     // decode block-interleave
     for (i = 0, k = 0; i < 60; i++) {
@@ -2146,6 +2164,12 @@ static void decode_AFSD_frame(sdr_ch_t *ch, uint8_t *syms, int rev)
     pthread_mutex_unlock(&ldpc_afs_mtx);
     crcok = test_CRC(syms_dec, 1200);
 
+    // print SB2 into log
+    sdr_pack_bits(syms_dec, 1200, 0, data); // decoded SB2 bits
+    hex_str(data, 1200, str);
+    str[300] = 0; // terminalted, 1200 bits = 300 nibbles
+    sdr_log(3, "$SB2,%.3f,%s,%d,%s", time, ch->sig, ch->prn, str); 
+
     if (nerr >= 0 && crcok) {
         ch->nav->ssync = ch->nav->fsync = ch->lock;
         ch->nav->rev = rev;
@@ -2153,7 +2177,7 @@ static void decode_AFSD_frame(sdr_ch_t *ch, uint8_t *syms, int rev)
         //ch->nav->nerr = nerr; // erasures are allways corrected. # of actual bit errors is unknown.
         ch->nav->nerr = 0; // FIXME!!
 
-        sdr_pack_bits(syms_dec, 1200, 0, data); // decoded SB2 bits
+        //sdr_pack_bits(syms_dec, 1200, 0, data); // decoded SB2 bits
         ch->week = getbitu(data,0,13);
         itow = getbitu(data,13,9);
         update_tow(ch, itow * 1200.0 + toi * 12.0 + 0.136); // sync pattern (68 syms) = 68 * 2 ms = 136 ms
@@ -2162,15 +2186,15 @@ static void decode_AFSD_frame(sdr_ch_t *ch, uint8_t *syms, int rev)
         memcpy(ch->nav->data, data, 150); // copy SB2 bits
         ch->nav->stat = 1;
         ch->nav->count[0]++;
-        char str[512];
-        hex_str(data, 1200, str);
-        str[80] = 0; // terminalted
-        sdr_log(3, "$SB2,%.3f,%s,%d,%s,%s", time, ch->sig, ch->prn, str, str + 294); 
+        //char str[512];
+        //hex_str(data, 1200, str);
+        //str[300] = 0; // terminalted, 1200 bits = 300 nibbles
+        //sdr_log(3, "$SB2,%.3f,%s,%d,%s", time, ch->sig, ch->prn, str); 
     }
     else {
-        unsync_nav(ch);
-        ch->nav->count[1]++;
-        sdr_log(3, "$LOG,%.3f,%s,%d,AFSD SB2 FRAME ERROR,%d,%d", time, ch->sig, ch->prn, nerr, crcok);
+        unsync_nav(ch); // unsync navigation message
+        ch->nav->count[1]++; // count CRC errors
+        sdr_log(3, "$LOG,%.3f,%s,%d,AFSD CRC ERRORS,%d", time, ch->sig, ch->prn, ch->nav->count[1]);
     }
 
     // decode subframe 3
@@ -2195,11 +2219,18 @@ static void decode_AFSD_frame(sdr_ch_t *ch, uint8_t *syms, int rev)
     pthread_mutex_unlock(&ldpc_afs_mtx);
     crcok = test_CRC(syms_dec, 870);
 
+    // print SB3 into log
+    sdr_pack_bits(syms_dec, 870, 0, data); // decoded SB3 bits
+    hex_str(data, 870, str);
+    str[218] = 0; // terminalted, 870 bits = 218 nibbles
+    sdr_log(3, "$SB3,%.3f,%s,%d,%s", time, ch->sig, ch->prn, str); 
+
     if (nerr >= 0 && crcok) {
-        sdr_log(3, "$SB3,%.3f,%s,%d,AFSD SB3 FRAME DECODED", time, ch->sig, ch->prn);
+        //sdr_log(3, "$SB3,%.3f,%s,%d,AFSD SB3 FRAME DECODED", time, ch->sig, ch->prn);
     }
     else {
-        sdr_log(3, "$LOG,%.3f,%s,%d,AFSD SB3 FRAME ERROR,%d,%d", time, ch->sig, ch->prn, nerr, crcok);
+        ch->nav->count[1]++; // count CRC errors
+        sdr_log(3, "$LOG,%.3f,%s,%d,AFSD CRC ERRORS,%d", time, ch->sig, ch->prn, ch->nav->count[1]);
     }
 
     // decode subframe 4
@@ -2224,11 +2255,18 @@ static void decode_AFSD_frame(sdr_ch_t *ch, uint8_t *syms, int rev)
     pthread_mutex_unlock(&ldpc_afs_mtx);
     crcok = test_CRC(syms_dec, 870);
 
+    // print SB4 into log
+    sdr_pack_bits(syms_dec, 870, 0, data); // decoded SB3 bits
+    hex_str(data, 870, str);
+    str[218] = 0; // terminalted, 870 bits = 218 nibbles
+    sdr_log(3, "$SB4,%.3f,%s,%d,%s", time, ch->sig, ch->prn, str); 
+
     if (nerr >= 0 && crcok) {
-        sdr_log(3, "$SB4,%.3f,%s,%d,AFSD SB4 FRAME DECODED", time, ch->sig, ch->prn);
+        //sdr_log(3, "$SB4,%.3f,%s,%d,AFSD SB4 FRAME DECODED", time, ch->sig, ch->prn);
     }
     else {
-        sdr_log(3, "$LOG,%.3f,%s,%d,AFSD SB4 FRAME ERROR,%d,%d", time, ch->sig, ch->prn, nerr, crcok);
+        ch->nav->count[1]++; // count CRC errors
+        sdr_log(3, "$LOG,%.3f,%s,%d,AFSD CRC ERRORS,%d", time, ch->sig, ch->prn, ch->nav->count[1]);
     }
 }
 
