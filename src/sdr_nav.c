@@ -2203,7 +2203,7 @@ static void decode_AFSD_frame(sdr_ch_t *ch, uint8_t *syms, int rev)
         //sdr_log(3, "$SB2,%.3f,%s,%d,%s", time, ch->sig, ch->prn, str); 
     }
     else {
-        unsync_nav(ch); // unsync navigation message
+        //unsync_nav(ch); // unsync navigation message
         ch->nav->count[1]++; // count CRC errors
         sdr_log(3, "$CRC,%.3f,%s,%d,%d", time, ch->sig, ch->prn, ch->nav->count[1]);
     }
