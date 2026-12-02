@@ -823,7 +823,7 @@ void sdr_log(int level, const char *msg, ...)
         vprintf(msg, ap);
     }
     else if (level <= log_lvl) {
-        char buff[1024];
+        char buff[2048];
         int len = vsnprintf(buff, sizeof(buff) - 2, msg, ap);
         len = MIN(len, (int)sizeof(buff) - 3);
         if (log_str) {
